@@ -2488,7 +2488,7 @@ if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
               --genoflu-exe genoflu.py \
               --workers {threads} \
               --min-year {REFERENCE_MIN_YEAR} \
-              --countries {REFERENCE_COUNTRIES:q}
+              --countries={REFERENCE_COUNTRIES:q}
             """
 
 

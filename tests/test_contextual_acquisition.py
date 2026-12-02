@@ -134,6 +134,33 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(first['source_manifest']['count'], 1)
         self.assertTrue(first['source_manifest']['accessions_sha256'])
 
+    def test_skipped_display_keeps_legacy_json_and_records_supplied_acquisition(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        import finalize_contextual_references as final
+
+        context = self.root / 'context'
+        context.mkdir()
+        (context / 'contextual_tip_manifest.tsv').write_text('tip_label\ttip_kind\tsegment\n')
+        display = self.root / 'display'
+        args = ['--context-dir', str(context), '--output-dir', str(display)]
+        legacy = {'skipped': True, 'reason': 'no_public_reference_rows'}
+        acquisition = {
+            'schema': 'wings.contextual-acquisition.v1',
+            'retrieved_at': '2025-11-01T00:00:00+00:00',
+        }
+        acquisition_path = self.root / 'acquisition.json'
+        acquisition_path.write_text(json.dumps(acquisition))
+        cases = [
+            (['--retrieved-on', '2025-11-01'], legacy),
+            (['--acquisition-provenance', str(acquisition_path)], dict(legacy, acquisition=acquisition)),
+        ]
+        for options, expected in cases:
+            with self.subTest(options=options), redirect_stderr(StringIO()):
+                self.assertEqual(final.main(args + options), 0)
+                for name in ('provenance.json', 'finalize_summary.json'):
+                    self.assertEqual(json.loads((display / name).read_text()), expected)
+
     def test_finalized_display_retains_acquisition_date_and_scope(self):
         from contextlib import redirect_stdout
         from io import StringIO
