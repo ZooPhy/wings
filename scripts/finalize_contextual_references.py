@@ -167,12 +167,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         type=Path,
         default=Path("results/run_summary/public_references/contextual_display"),
     )
-    parser.add_argument("--retrieved-on", required=True, type=validate_date)
+    parser.add_argument("--retrieved-on", type=validate_date)
+    parser.add_argument("--acquisition-provenance", type=Path)
     parser.add_argument(
         "--citation",
         default="NCBI Influenza Virus sequence and metadata export used for this WINGS analysis.",
     )
     args = parser.parse_args(argv)
+    acquisition = None
+    if args.acquisition_provenance:
+        acquisition = json.loads(args.acquisition_provenance.read_text())
+        if acquisition.get("schema") != "wings.contextual-acquisition.v1":
+            raise ValueError("Invalid acquisition provenance")
+        args.retrieved_on = validate_date(acquisition["retrieved_at"][:10])
+    if not args.retrieved_on:
+        parser.error("--retrieved-on or --acquisition-provenance is required")
+
 
     tip_manifest = args.context_dir / "contextual_tip_manifest.tsv"
     if not tip_manifest.is_file():
@@ -187,11 +197,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         (args.output_dir / "trees").mkdir(parents=True, exist_ok=True)
         (args.output_dir / "manifest.tsv").write_text("tip_label\ttip_kind\tsegment\n")
         (args.output_dir / "provenance.json").write_text(
-            _json.dumps({"skipped": True, "reason": "no_public_reference_rows"})
+            _json.dumps({"skipped": True, "reason": "no_public_reference_rows", "acquisition": acquisition})
         )
         (args.output_dir / "public_references.config.yaml").write_text("")
         (args.output_dir / "finalize_summary.json").write_text(
-            _json.dumps({"skipped": True, "reason": "no_public_reference_rows"})
+            _json.dumps({"skipped": True, "reason": "no_public_reference_rows", "acquisition": acquisition})
         )
         for _seg in ["HA", "NA", "PB2", "PB1", "PA", "NP", "MP", "NS"]:
             (args.output_dir / "trees" / f"{_seg}_Tree.newick").write_text("")
@@ -211,9 +221,20 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     for segment in SEGMENTS:
         source_tree = args.context_dir / f"{segment}.contextual.treefile"
-        if not source_tree.is_file() or source_tree.stat().st_size == 0:
-            raise FileNotFoundError(f"Missing or empty IQ-TREE treefile: {source_tree}")
+        if not source_tree.is_file():
+            raise FileNotFoundError(f"Missing IQ-TREE treefile: {source_tree}")
         destination = trees_dir / f"{segment}_Tree.newick"
+        if source_tree.stat().st_size == 0:
+            # The upstream rule declares an empty file when it skips a tree.
+            destination.write_bytes(b"")
+            segment_counts[segment] = {
+                "status": "SKIPPED",
+                "reason": "upstream_tree_empty",
+                "tree_tips": 0,
+                "public_tips": 0,
+                "wings_tips": 0,
+            }
+            continue
         shutil.copyfile(source_tree, destination)
         tree_hashes[segment] = sha256_file(destination)
 
@@ -236,6 +257,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"missing_public={len(missing_public)}, missing_wings={len(missing_wings)}"
             )
         segment_counts[segment] = {
+            "status": "READY",
             "tree_tips": len(leaves),
             "public_tips": len(expected_public),
             "wings_tips": len(expected_wings),
@@ -288,8 +310,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "manifest_sha256": manifest_hash,
         "retrieved_on": args.retrieved_on,
+        "acquisition": acquisition,
         "selection_notes": (
-            "Automated WINGS contextual-reference selection from the prepared North American avian H5Nx pool. "
+            "Automated WINGS contextual-reference selection from the metadata-scoped avian influenza pool. "
             "Each segment uses 160 same-whole-genome-genotype references, 60 same-GenoFLU-segment-type "
             "references, and 30 other assigned avian background references when available. WINGS study "
             "segments require overall_status=PASS. Cross-segment public reference_id grouping is based on "
@@ -339,6 +362,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("Finalized contextual public-reference display inputs:")
     for segment in SEGMENTS:
         counts = segment_counts[segment]
+        if counts["status"] == "SKIPPED":
+            print(f"  {segment}: skipped ({counts['reason']})")
+            continue
         print(
             f"  {segment}: {counts['wings_tips']} WINGS + "
             f"{counts['public_tips']} public = {counts['tree_tips']} tree tips"

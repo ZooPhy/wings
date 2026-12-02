@@ -398,6 +398,24 @@ REFERENCE_TREE_PATTERN = str(
 if "{segment}" not in REFERENCE_TREE_PATTERN:
     raise ValueError("public_references.tree_pattern must contain {segment}")
 
+# Automatic acquisition defaults to NCBI unless explicit local inputs are supplied.
+REFERENCE_SOURCE = str(REFERENCE_CONFIG.get(
+    "source", "local" if REFERENCE_SOURCE_FASTA or REFERENCE_SOURCE_METADATA else "ncbi"
+))
+if REFERENCE_SOURCE not in {"ncbi", "local"}:
+    raise ValueError("public_references.source must be ncbi or local")
+REFERENCE_AUTO_FETCH = REFERENCE_BUILD_CONTEXTUAL and REFERENCE_SOURCE == "ncbi"
+REFERENCE_ACQUISITION_DIR = os.path.join(REFERENCE_WORK_DIR, "acquired")
+REFERENCE_ACQUISITION_JSON = os.path.join(REFERENCE_ACQUISITION_DIR, "acquisition.json")
+if REFERENCE_AUTO_FETCH:
+    if REFERENCE_SOURCE_FASTA or REFERENCE_SOURCE_METADATA:
+        raise ValueError("NCBI acquisition does not accept source_fasta/source_metadata; use source: local")
+    REFERENCE_SOURCE_FASTA = os.path.join(REFERENCE_ACQUISITION_DIR, "source.fasta")
+    REFERENCE_SOURCE_METADATA = os.path.join(REFERENCE_ACQUISITION_DIR, "metadata.tsv")
+    # Acquisition already applies exact paired study-country/collection windows.
+    REFERENCE_COUNTRIES = ""
+    REFERENCE_MIN_YEAR = 1
+
 if REFERENCE_BUILD_CONTEXTUAL:
     if not REFERENCE_ENABLED:
         raise ValueError(
@@ -412,7 +430,7 @@ if REFERENCE_BUILD_CONTEXTUAL:
             "public_references.build_contextual requires source_fasta "
             "and source_metadata"
         )
-    if not REFERENCE_RETRIEVED_ON:
+    if not REFERENCE_AUTO_FETCH and not REFERENCE_RETRIEVED_ON:
         raise ValueError(
             "public_references.build_contextual requires retrieved_on"
         )
@@ -2357,12 +2375,41 @@ rule sample_summary_html:
 # -----------------------------------------------------------------------------
 # Automatic public contextual-reference workflow.
 #
-# Raw NCBI/GenBank FASTA and metadata remain external inputs. Lightweight
+# NCBI sequences/metadata are acquired from study metadata at runtime unless
+# source: local explicitly supplies an existing FASTA/metadata pair. Lightweight
 # normalized metadata, GenoFLU assignments, selected references, contextual
 # alignments/trees, and Explorer display inputs are generated under the
 # configured public_references.work_dir.
 # -----------------------------------------------------------------------------
 if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
+
+    if REFERENCE_AUTO_FETCH:
+        rule contextual_acquisition_settings:
+            output:
+                json=os.path.join(REFERENCE_ACQUISITION_DIR, "settings.json")
+            params:
+                settings=json.dumps(REFERENCE_CONFIG, sort_keys=True)
+            run:
+                Path(output.json).parent.mkdir(parents=True, exist_ok=True)
+                Path(output.json).write_text(params.settings + "\n")
+
+        rule fetch_contextual_references:
+            input:
+                metadata=f"{RESULTS}/metadata/validated_metadata.tsv",
+                coverage=expand(f"{RESULTS}/{{sample}}/coverage/coverage.tsv", sample=SAMPLES),
+                settings=os.path.join(REFERENCE_ACQUISITION_DIR, "settings.json"),
+                code=["scripts/fetch_contextual_references.py",
+                      "scripts/phylodynamic_references.py", "scripts/select_contextual_references.py"]
+            output:
+                fasta=REFERENCE_SOURCE_FASTA,
+                metadata=REFERENCE_SOURCE_METADATA,
+                provenance=REFERENCE_ACQUISITION_JSON,
+                audit=os.path.join(REFERENCE_ACQUISITION_DIR, "selection_audit.tsv")
+            conda:
+                "envs/py-tools.yaml"
+            shell:
+                "python scripts/fetch_contextual_references.py --metadata {input.metadata:q} "
+                "--results {RESULTS:q} --output {REFERENCE_ACQUISITION_DIR:q} --settings {input.settings:q}"
 
     rule prepare_public_references:
         input:
@@ -2452,12 +2499,16 @@ if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
                 "public_reference_genotypes.tsv",
             ),
             fasta=REFERENCE_SOURCE_FASTA,
-            metadata=METADATA_FILE,
+            metadata=(f"{RESULTS}/metadata/validated_metadata.tsv" if REFERENCE_AUTO_FETCH else METADATA_FILE),
             genoflu=expand(
                 f"{RESULTS}/{{sample}}/genoflu/GenoFLU.tsv",
                 sample=SAMPLES,
             ),
-            script="scripts/select_contextual_references.py"
+            script="scripts/select_contextual_references.py",
+            scope=([REFERENCE_ACQUISITION_JSON] if REFERENCE_AUTO_FETCH else []),
+            scope_code=(["scripts/fetch_contextual_references.py", "scripts/phylodynamic_references.py"] if REFERENCE_AUTO_FETCH else [])
+        params:
+            scope=("--study-scope " + shlex.quote(REFERENCE_ACQUISITION_JSON)) if REFERENCE_AUTO_FETCH else ""
         output:
             table=os.path.join(
                 REFERENCE_SELECTED_DIR,
@@ -2504,7 +2555,7 @@ if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
               --max-per-segment {REFERENCE_MAX_PER_SEGMENT} \
               --same-genotype-quota {REFERENCE_SAME_GENOTYPE_QUOTA} \
               --same-segment-type-quota {REFERENCE_SAME_SEGMENT_TYPE_QUOTA} \
-              --background-quota {REFERENCE_BACKGROUND_QUOTA}
+              --background-quota {REFERENCE_BACKGROUND_QUOTA} {params.scope}
             rc=$?
             set -e
 
@@ -2692,7 +2743,11 @@ if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
                 ),
                 segment=SEGMENT_SEQUENCE,
             ),
-            script="scripts/finalize_contextual_references.py"
+            script="scripts/finalize_contextual_references.py",
+            acquisition=([REFERENCE_ACQUISITION_JSON] if REFERENCE_AUTO_FETCH else [])
+        params:
+            acquisition=("--acquisition-provenance " + shlex.quote(REFERENCE_ACQUISITION_JSON)) if REFERENCE_AUTO_FETCH else "",
+            retrieved=("--retrieved-on " + shlex.quote(REFERENCE_RETRIEVED_ON)) if not REFERENCE_AUTO_FETCH else ""
         output:
             manifest=os.path.join(
                 REFERENCE_DISPLAY_DIR,
@@ -2726,7 +2781,7 @@ if REFERENCE_ENABLED and REFERENCE_BUILD_CONTEXTUAL:
             python {input.script:q} \
               --context-dir {REFERENCE_CONTEXT_DIR:q} \
               --output-dir {REFERENCE_DISPLAY_DIR:q} \
-              --retrieved-on {REFERENCE_RETRIEVED_ON:q}
+              {params.retrieved} {params.acquisition}
             """
 
 
@@ -3644,6 +3699,12 @@ REPLAY_INPUT_SPECS = [
 
 if CONTEXT_SELECTION:
     REPLAY_INPUT_SPECS.append(("context_setup", CONTEXT_SELECTION))
+
+if REFERENCE_ENABLED and REFERENCE_AUTO_FETCH:
+    REPLAY_INPUT_SPECS.extend([
+        ("public_reference_acquisition", REFERENCE_ACQUISITION_JSON),
+        ("public_reference_acquisition_audit", os.path.join(REFERENCE_ACQUISITION_DIR, "selection_audit.tsv")),
+    ])
 
 if REFERENCE_ENABLED:
     REPLAY_INPUT_SPECS.extend([

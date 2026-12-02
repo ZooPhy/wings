@@ -218,6 +218,7 @@ Native workflow evaluation, numerical/model checks, browser tests and desktop in
 | [Report/reference guide](docs/report-reference.md) | Detailed report controls, ecological sources, provenance, output paths and saved-report rebuilding. |
 | [Native runner](docs/native-runner.md) | Architecture checks and explicit run/cache locations. |
 | [Context setup](docs/context-setup.md) | Preparing selected sources from sample metadata. |
+| [Contextual references](docs/contextual-references.md) | Optional runtime reference retrieval for the Explorer, with metadata requirements, Sol setup and audit outputs. |
 | [eBird packages](docs/ebird-context-packages.md) | Reusing, importing and checking portable context packages. |
 | [Phylodynamics](docs/phylodynamics.md) | Reference selection and temporal analysis. |
 | [Bayesian dating](docs/bayesian-dating.md) / [posterior geography](docs/posterior-phylogeography.md) | BEAST dating and checked geographic propagation. |

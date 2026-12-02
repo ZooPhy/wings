@@ -292,7 +292,7 @@ def candidate_priority(row: dict, target: dict, segment: str) -> Tuple[int, int,
 
     same_genotype = bool(genotype and target_genotype and genotype == target_genotype)
     same_segment_type = bool(public_type and target_type and public_type == target_type)
-    same_state = bool(clean(row.get("state")) and clean(target.get("state")) and clean(row.get("state")) == clean(target.get("state")))
+    same_state = bool(clean(row.get("state")) and clean(target.get("state")) and clean(row.get("state")).casefold() == clean(target.get("state")).casefold())
     same_country = bool(normalize_country(clean(row.get("country"))) == normalize_country(clean(target.get("country"))) and clean(target.get("country")))
 
     if same_genotype and same_state:
@@ -437,6 +437,7 @@ def round_robin_select(
     ]
     remaining.sort(
         key=lambda row: (
+            min(candidate_priority(row, target, segment) for target in targets),
             clean(row.get("genotype")),
             clean(row.get("collection_date")),
             clean(row.get("country")),
@@ -474,7 +475,7 @@ def round_robin_select(
         ]
         leftovers.sort(
             key=lambda row: (
-                0 if clean(row.get("genotype")) in target_genotypes else 1,
+                min(candidate_priority(row, target, segment) for target in targets),
                 clean(row.get("genotype")),
                 clean(row.get("collection_date")),
                 stable_tie(clean(row.get("reference_id")), segment),
@@ -518,6 +519,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--public-genotypes", required=True, type=Path, help="public_reference_genotypes.tsv")
     parser.add_argument("--results-dir", required=True, type=Path, help="WINGS results directory")
+    parser.add_argument("--study-scope", type=Path, help="Automatic acquisition provenance; enforce its paired location/date scope")
     parser.add_argument("--metadata", type=Path, help="WINGS metadata.tsv; used for date/geography prioritization")
     parser.add_argument("--fasta", type=Path, help="Public FASTA; when supplied, selected per-segment FASTAs are extracted")
     parser.add_argument("--output-dir", required=True, type=Path)
@@ -573,6 +575,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("\n".join(lines), file=sys.stderr)
         return 3
 
+    scope = None
+    if args.study_scope:
+        from fetch_contextual_references import match_scope
+        acquisition = json.loads(args.study_scope.read_text())
+        if acquisition.get("schema") != "wings.contextual-acquisition.v1":
+            raise ValueError("Invalid contextual acquisition provenance")
+        scope = acquisition["scope"]
     overrides = load_host_overrides(args.host_classification)
     public_rows_all = read_tsv(args.public_genotypes)
     public_rows: List[dict] = []
@@ -586,7 +595,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             filter_counts["excluded_unassigned_genotype"] += 1
             continue
         country = normalize_country(clean(row.get("country")))
-        if country.upper() not in NORTH_AMERICA:
+        if scope is not None and not match_scope(row, scope):
+            filter_counts["excluded_outside_study_scope"] += 1
+            continue
+        if scope is None and country.upper() not in NORTH_AMERICA:
             filter_counts["excluded_non_north_american"] += 1
             continue
         avian, host_basis = classify_avian(clean(row.get("host")), overrides)
@@ -600,7 +612,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         filter_counts["eligible_public_genomes"] += 1
 
     if not public_rows:
-        print("ERROR: no assigned North American avian public genomes remain after filtering", file=sys.stderr)
+        print("ERROR: no assigned avian public genomes remain in the configured context scope after filtering", file=sys.stderr)
         return 2
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -682,6 +694,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ],
         "targets": target_summary,
         "metadata_file": str(metadata_path.resolve()) if metadata_path else "",
+        "study_scope": scope,
         "filter_counts": dict(filter_counts),
         "selected_counts": {segment: len(selected_by_segment[segment]) for segment in SEGMENTS},
         "selected_reason_counts": dict(Counter(row["selection_reason"] for row in output_rows)),

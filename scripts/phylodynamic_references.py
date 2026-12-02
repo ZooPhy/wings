@@ -241,9 +241,9 @@ def parse_genbank(data):
         yield row,gb.findtext('GBSeq_sequence','').upper()
 
 
-def remote_records(scope,cfg,client=None):
+def remote_records(scope,cfg,client=None,query=None):
     client=client or NCBI(cfg)
-    query=query_for(scope)
+    query=query if query is not None else query_for(scope)
     # Query+snapshot, not live results, determines this reusable accession universe.
     folder=Path(cfg['cache_dir'])/cfg['snapshot']/sha(query.encode())[:20]
     manifest=accession_snapshot(client,folder,query,cfg)
