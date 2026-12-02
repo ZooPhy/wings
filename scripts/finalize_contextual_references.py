@@ -192,23 +192,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     public_rows = [row for row in all_rows if clean(row.get("tip_kind")) == "public_reference"]
     wings_rows = [row for row in all_rows if clean(row.get("tip_kind")) == "wings_sample"]
     if not public_rows:
-        import json as _json, sys as _sys
+        import sys
+
+        skipped = {"skipped": True, "reason": "no_public_reference_rows"}
+        if acquisition is not None:
+            skipped["acquisition"] = acquisition
         args.output_dir.mkdir(parents=True, exist_ok=True)
         (args.output_dir / "trees").mkdir(parents=True, exist_ok=True)
         (args.output_dir / "manifest.tsv").write_text("tip_label\ttip_kind\tsegment\n")
         (args.output_dir / "provenance.json").write_text(
-            _json.dumps({"skipped": True, "reason": "no_public_reference_rows", "acquisition": acquisition})
+            json.dumps(skipped)
         )
         (args.output_dir / "public_references.config.yaml").write_text("")
         (args.output_dir / "finalize_summary.json").write_text(
-            _json.dumps({"skipped": True, "reason": "no_public_reference_rows", "acquisition": acquisition})
+            json.dumps(skipped)
         )
         for _seg in ["HA", "NA", "PB2", "PB1", "PA", "NP", "MP", "NS"]:
             (args.output_dir / "trees" / f"{_seg}_Tree.newick").write_text("")
         print(
             "WARNING: no public-reference rows in contextual tip manifest; "
             "display finalization skipped; the manifest does not establish an upstream cause.",
-            file=_sys.stderr,
+            file=sys.stderr,
         )
         return 0
 
@@ -310,7 +314,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "manifest_sha256": manifest_hash,
         "retrieved_on": args.retrieved_on,
-        "acquisition": acquisition,
         "selection_notes": (
             "Automated WINGS contextual-reference selection from the metadata-scoped avian influenza pool. "
             "Each segment uses 160 same-whole-genome-genotype references, 60 same-GenoFLU-segment-type "
@@ -332,6 +335,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "are not fabricated when absent."
         ),
     }
+    if acquisition is not None:
+        provenance["acquisition"] = acquisition
     provenance_path = args.output_dir / "provenance.json"
     provenance_path.write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
 
