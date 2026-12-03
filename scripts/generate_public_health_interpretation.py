@@ -8,6 +8,7 @@ import csv
 import copy
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import re
@@ -1445,8 +1446,23 @@ def ollama_generate(url: str, model: str, system: str, user: str, timeout: int, 
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     start = time.monotonic()
     print(f"Ollama request: {len(body):,} bytes; at most {max_tokens} generated tokens; timeout {timeout}s", flush=True)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        raw = json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Keep server details in stderr. The existing exception handling records
+        # the HTTP status in the portable report.
+        try:
+            with exc:
+                error_body = json.loads(exc.read(8192))
+        except (OSError, ValueError, http.client.HTTPException):
+            error_body = None
+        detail = error_body.get("error") if isinstance(error_body, dict) else None
+        if isinstance(detail, str):
+            single_line = " ".join("".join(c if c.isprintable() else " " for c in detail).split())
+            if single_line:
+                print(f"Ollama HTTP {exc.code} server error: {single_line[:500]}", file=sys.stderr, flush=True)
+        raise
     if raw.get("done_reason") == "length":
         raise ValueError(f"Ollama reached the {max_tokens}-token generation limit; no partial narrative accepted. Use --max-output-tokens to adjust it.")
     content = raw.get("message", {}).get("content")
