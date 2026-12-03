@@ -203,6 +203,8 @@ The model receives structured result evidence and metadata, not raw reads, conse
 
 See the [briefing Q&A](faq.md#ollama-and-briefings) and [native configuration and report regeneration](docs/report-reference.md#optional-local-public-health-briefing).
 
+On Sol, use the [Ollama troubleshooting and briefing retry guide](docs/sol-ollama-briefing.md) to test generation and refresh an existing report.
+
 ## Reproducibility and validation
 
 Runs record configuration, workflow and environment hashes, resource provenance, software/runtime details and diagnostic results. Keep the saved configuration and original data snapshots with the analysis. A bundled desktop source snapshot has its own manifest/hash; it should not be described as a clean Git checkout when Git metadata are unavailable.
