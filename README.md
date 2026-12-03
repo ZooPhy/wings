@@ -203,7 +203,7 @@ The model receives structured result evidence and metadata, not raw reads, conse
 
 See the [briefing Q&A](faq.md#ollama-and-briefings) and [native configuration and report regeneration](docs/report-reference.md#optional-local-public-health-briefing).
 
-On Sol, use the [Ollama troubleshooting and briefing retry guide](docs/sol-ollama-briefing.md) to test generation and refresh an existing report.
+On a high-performance computing (HPC) system, use the [HPC Ollama briefing guide](docs/hpc-ollama-briefing.md) to test generation and refresh an existing report.
 
 ## Reproducibility and validation
 
@@ -220,7 +220,7 @@ Native workflow evaluation, numerical/model checks, browser tests and desktop in
 | [Report/reference guide](docs/report-reference.md) | Detailed report controls, ecological sources, provenance, output paths and saved-report rebuilding. |
 | [Native runner](docs/native-runner.md) | Architecture checks and explicit run/cache locations. |
 | [Context setup](docs/context-setup.md) | Preparing selected sources from sample metadata. |
-| [Contextual references](docs/contextual-references.md) | Optional runtime reference retrieval for the Explorer, with metadata requirements, Sol setup and audit outputs. |
+| [Contextual references](docs/contextual-references.md) | Optional runtime reference retrieval for the Explorer, with metadata requirements, HPC setup and audit outputs. |
 | [eBird packages](docs/ebird-context-packages.md) | Reusing, importing and checking portable context packages. |
 | [Phylodynamics](docs/phylodynamics.md) | Reference selection and temporal analysis. |
 | [Bayesian dating](docs/bayesian-dating.md) / [posterior geography](docs/posterior-phylogeography.md) | BEAST dating and checked geographic propagation. |

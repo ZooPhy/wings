@@ -1,23 +1,26 @@
-# Generate or retry a WINGS briefing on Sol
+# Generate or retry a WINGS briefing on an HPC system
 
 The optional **Knowledge for action** briefing can be regenerated from an existing
 `surveillance_explorer.json`. Keep the completed run directory and launch Ollama
-inside a Sol compute allocation. A model listed by `/api/tags` is installed.
-Use a small `/api/chat` request to verify that it can generate a response.
+inside a compute allocation on your high-performance computing (HPC) system.
+Use a small `/api/chat` request to verify generation after confirming that
+`/api/tags` lists the model.
 
 ## Check the runtime
 
-On Sol, use a GPU allocation when CPU warm-up exceeds the request timeout.
-An interactive ARM job with a GH200 and Ollama 0.40.13 served
-`gpt-oss:20b` successfully during validation. Confirm the allocation with
-`scontrol show job -o "$SLURM_JOB_ID"`. Check Ollama's startup log for the
-device and any layer offload if you need to verify actual GPU use.
+Follow your HPC site's instructions for requesting an interactive compute
+allocation and loading or installing Ollama. Request memory appropriate for
+your model. Use a GPU allocation if CPU warm-up or generation exceeds your
+request timeout. On Slurm, `scontrol show job -o "$SLURM_JOB_ID"` shows the
+requested and allocated resources. Check Ollama's log for device detection
+and layer offload to verify GPU use.
 
-On the allocated node, start a server with a log. Keep the server and WINGS
-client on the same node.
+On the allocated node, start the server with a log. If your site uses
+environment modules, run `module avail ollama` to find the available module
+and load the version your site provides. Keep the server and WINGS client on
+the same node for the loopback address in this example.
 
 ```bash
-module load ollama/0.40.13
 ollama_log=$(mktemp "${TMPDIR:-/tmp}/wings-ollama.XXXXXX")
 OLLAMA_HOST=127.0.0.1:11436 ollama serve >"$ollama_log" 2>&1 &
 ```
@@ -40,8 +43,9 @@ Review diagnostic logs before sharing them.
 ## Retry and rebuild the report
 
 From the WINGS checkout, use your existing Explorer JSON and write a separate
-retry file. The timeout below is per model request and was used on Sol to allow
-time for the larger assessment and review prompts.
+retry file. The timeout below is an example per model request. Adjust it to
+your model, hardware and allocation wall time. Replace `gpt-oss:20b` in both
+examples if you use a different installed model.
 
 ```bash
 python -u scripts/generate_public_health_interpretation.py \
