@@ -14,9 +14,11 @@ Each
 sample needs a country and a collection date in `YYYY-MM-DD` format.
 
 Export your NCBI contact email as `NCBI_EMAIL` in the environment running
-Snakemake. On Sol, pass it through Slurm with `sbatch --export=NCBI_EMAIL
-run_snakemake.job`. If you use an NCBI API key, also pass `NCBI_API_KEY` in
-the export list. The job needs network access for a new reference snapshot.
+Snakemake. On an HPC system that uses Slurm, pass it to your WINGS job
+with `sbatch --export=NCBI_EMAIL run_snakemake.job`, substituting your local
+job script name as needed. If you use an NCBI API key, also pass
+`NCBI_API_KEY` in the export list. The job needs network access for a new
+reference snapshot.
 
 By default, eligible references come from the same country and fall within the
 window from 365 days before to 30 days after a sample's collection date. Set
