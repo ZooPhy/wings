@@ -215,54 +215,113 @@ within one allocated node; it is not a separate SLURM job submission per rule.
 
 ```bash
 #!/bin/bash
+# GPU and Ollama example for Slurm. Save as run_wings.sh and submit with
+# sbatch run_wings.sh after editing the site settings below.
+# Install the Ollama model before submission. This job holds the GPU for the
+# full WINGS workflow and starts Ollama on the allocated compute node.
+# EDIT: Adapt partition, QoS, and resources to your HPC site.
+# Remove the QoS directive if your site does not require it.
+# Set wall time for the full workflow within your site's GPU job limit.
 #SBATCH --job-name=wings
-#SBATCH --partition=arm
-#SBATCH --nodes=1
-#SBATCH --cpus-per-task=4
 #SBATCH --mem=200G
-#SBATCH --time=7-00:00:00
-#SBATCH --output=wings.out
-#SBATCH --error=wings.err
+#SBATCH -p your_partition
+#SBATCH --nodes=1
+#SBATCH -G 1
+#SBATCH --cpus-per-task=4
+#SBATCH -q your_qos
+#SBATCH -e wings.err
+#SBATCH -o wings.out
+#SBATCH --time=08:00:00
 #SBATCH --export=NONE
 
-set -euo pipefail
-module purge
-# Load the site's Apptainer/Singularity module here if it is not on PATH.
-if module load vadr/1.7.3; then
-    echo "Loaded VADR module"
-else
-    echo "WARNING: VADR module unavailable; checking local installation." >&2
-fi
-unset PYTHONPATH
-source "$HOME/miniforge3/etc/profile.d/conda.sh"
-conda activate snakemake_env
-export SLURM_EXPORT_ENV=ALL
+set -eo pipefail
 
-# EDIT: existing project directory containing the wings checkout.
-WINGS_PROJECT=/path/to/project
-cd "$WINGS_PROJECT/wings"
-export CONDA_PKGS_DIRS="$WINGS_PROJECT/conda_pkgs"
-export XDG_CACHE_HOME="$WINGS_PROJECT/cache"
-export TMPDIR="$WINGS_PROJECT/tmp"
+# Set your NCBI contact email once in this local batch script.
+export NCBI_EMAIL='you@example.org'
+if [[ "$NCBI_EMAIL" == 'you@example.org' || "$NCBI_EMAIL" != *@* || "$NCBI_EMAIL" == *[[:space:]]* ]]; then
+    echo "Set NCBI_EMAIL in run_wings.sh before submitting." >&2
+    exit 2
+fi
+
+# EDIT: Use the module names and versions available at your site.
+module purge
+# Load your site's Apptainer/Singularity module here if needed.
+module load ollama/0.40.13
+module load vadr/1.7.3
+unset PYTHONPATH
+# EDIT: Use your Conda installation and an environment with Snakemake 9.24 or compatible.
+source "/path/to/conda/etc/profile.d/conda.sh"
+conda activate "/path/to/conda/envs/wings-snakemake"
+set -u
+
+# EDIT: Set the directory that contains your wings checkout.
+project=/path/to/project
+cd "$project/wings"
+
+: "${SLURM_JOB_ID:?Submit this script with sbatch}"
+: "${CUDA_VISIBLE_DEVICES:?No GPU is visible to this batch job}"
+
+export SLURM_EXPORT_ENV=ALL
+export CONDA_PKGS_DIRS="$project/conda_pkgs"
+export XDG_CACHE_HOME="$project/cache"
+export TMPDIR="$project/tmp"
 export TEMP="$TMPDIR" TMP="$TMPDIR"
 mkdir -p "$CONDA_PKGS_DIRS" "$XDG_CACHE_HOME" "$TMPDIR"
 export APPTAINER_BINDPATH="${APPTAINER_BINDPATH:+${APPTAINER_BINDPATH},}${TMPDIR}:${TMPDIR}"
 
-RUN_VADR=false
-if command -v v-annotate.pl >/dev/null 2>&1; then
-    # Failure here is fatal; do not silently skip a broken installation.
-    v-annotate.pl -h >/dev/null
-    RUN_VADR=true
-else
-    echo "WARNING: run_vadr=false; VADR annotation/validation will NOT run." >&2
-fi
-echo "run_vadr=$RUN_VADR, vadr_runtime=local"
+run_dir="results-wings-$SLURM_JOB_ID"
+mkdir "$run_dir"
+echo "Results directory: $PWD/$run_dir"
+echo "Snakemake executable: $(command -v snakemake)"
+snakemake --version
+v-annotate.pl -h >/dev/null
 
+# Choose an available loopback port so this job owns its Ollama server.
+ollama_port=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+export OLLAMA_HOST="127.0.0.1:$ollama_port"
+ollama_url="http://$OLLAMA_HOST"
+ollama_log="$run_dir/ollama.log"
+ollama serve >"$ollama_log" 2>&1 &
+ollama_pid=$!
+trap 'kill "$ollama_pid" 2>/dev/null || true' EXIT
+
+ready=false
+for ((attempt=1; attempt<=30; attempt++)); do
+    kill -0 "$ollama_pid" 2>/dev/null || break
+    if curl -fsS --max-time 2 "$ollama_url/api/tags" >/dev/null 2>&1; then
+        ready=true
+        break
+    fi
+    sleep 1
+done
+if [[ "$ready" != true ]]; then
+    echo "Ollama did not start. See $ollama_log." >&2
+    exit 1
+fi
+ollama show gpt-oss:20b >/dev/null
+
+briefing_config="{enabled: true, provider: ollama, model: 'gpt-oss:20b', url: '$ollama_url/api/chat', timeout_seconds: 2400, allow_remote: false, mode: staged, audience: wildlife}"
 snakemake --configfile config.yaml \
-  --config "run_vadr=$RUN_VADR" vadr_runtime=local \
-  --sdm conda --printshellcmds --cores "$SLURM_CPUS_PER_TASK" \
-  --resources mem_mb=200000 kaleido=1 \
-  --conda-cleanup-pkgs cache --latency-wait 300 --rerun-incomplete
+    --config "results_dir=$run_dir" run_vadr=true vadr_runtime=local \
+    "public_health_interpretation=$briefing_config" \
+    --sdm conda --printshellcmds --cores "$SLURM_CPUS_PER_TASK" \
+    --resources mem_mb=200000 kaleido=1 \
+    --latency-wait 300 --rerun-incomplete
+
+# WINGS can finish the report after a briefing error. Reflect that in Slurm status.
+python - "$run_dir" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+run_dir = Path(sys.argv[1])
+path = run_dir / "run_summary/public_health_interpretation.json"
+record = json.loads(path.read_text())
+if record.get("status") != "GENERATED" or not record.get("narrative"):
+    message = record.get("error") or record.get("status", "UNKNOWN")
+    raise SystemExit(f"No accepted briefing: {message}. See {path}.")
+print(f"Briefing generated. Report bundle: {run_dir / 'wings_report_bundle.wings'}")
+PY
 ```
 
 Install/configure the model files before submission if VADR will be enabled.
