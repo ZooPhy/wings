@@ -213,6 +213,16 @@ environment name, project path, and module names with site-specific values.
 Add account/QoS directives if required. The example runs Snakemake and its jobs
 within one allocated node; it is not a separate SLURM job submission per rule.
 
+**GPU allocation for the all-in-one example.** Slurm reserves the GPU for the
+full job. CPU stages such as Porechop can run for hours before WINGS sends a
+briefing request to Ollama. If you receive an idle-GPU notification, check
+the Slurm log and the active rule logs for progress.
+
+For longer runs, complete WINGS in a CPU allocation with
+`public_health_interpretation.enabled: false`. Then use a shorter GPU
+allocation to [generate the briefing and rebuild the report](hpc-ollama-briefing.md)
+from the completed run. Use the same results directory and analysis settings.
+
 ```bash
 #!/bin/bash
 # GPU and Ollama example for Slurm. Save as run_wings.sh and submit with
@@ -229,8 +239,8 @@ within one allocated node; it is not a separate SLURM job submission per rule.
 #SBATCH -G 1
 #SBATCH --cpus-per-task=4
 #SBATCH -q your_qos
-#SBATCH -e wings.err
-#SBATCH -o wings.out
+#SBATCH --error=wings-%j.err
+#SBATCH --output=wings-%j.out
 #SBATCH --time=08:00:00
 #SBATCH --export=NONE
 
