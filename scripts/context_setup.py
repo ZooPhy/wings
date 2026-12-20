@@ -406,6 +406,7 @@ def configure(config,directory,metadata):
         # Detect package replacement even when its new contents pass ordinary validation.
         current=load('ebird_context_package.py')['verify'](package,metadata,data['options']['days'])
         if current['package_id']!=ebird['package_id']:raise ValueError('Selected eBird package changed; prepare again')
+        config['ebird']['release'] = current['release']
     config['outbreak_context']={'enabled':'aphis' in artifacts,'csv':str(folder/'aphis.csv')}
     if 'aphis_provenance' in artifacts:config['outbreak_context']['provenance']=str(folder/'aphis.provenance.json')
     return config
