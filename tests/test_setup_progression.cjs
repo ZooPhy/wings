@@ -9,12 +9,12 @@ const source=fs.readFileSync(path.join(__dirname,'../assets/wings-run.js'),'utf8
 const Core=require('../assets/wings-metadata-core.js');
 const slice=(a,b)=>{const begin=source.indexOf(a),end=source.indexOf(b,begin);assert.ok(begin>=0&&end>begin);return source.slice(begin,end);};
 const navigation=slice('  let navigationRequest = 0;', '  async function checkRunner()');
-const validation=slice('  function renderCredentialHelp()', '  function renderReads()');
+const validation=slice('  let metadataRequest = 0,', '  function renderReads()');
 function harness(fetcher){
   const nodes={};const get=id=>nodes[id]??=( {textContent:'',hidden:false,focus(){this.focused=true;}} );
   const state={step:2,reads:[{name:'A.fastq.gz'}],metadata:null,metadataIds:[],metadataError:'',metadataPending:false,metadataValidation:null};
   let ready=true,checks=0;
-  const api={readyForRun:async()=>{checks++;if(!ready)throw Error('Prepare selected data or Skip additional data.');}};
+  const api={readyForRun:async()=>{checks++;if(!ready)throw Error('Prepare selected data.');}};
   const context={state,$:get,window:{WINGS_CONTEXT_SETUP:api},WINGS_METADATA:Core,
     document:{querySelectorAll:()=>[]},stepMeta:[['Details',''],['Reads',''],['Metadata',''],['Analysis',''],['Preflight','']],
     localMode:true,localOrigin:'http://127.0.0.1:8765',AbortController,setTimeout,clearTimeout,
@@ -31,7 +31,7 @@ test('date error remains inline and blocks Continue plus both step shortcuts',as
   for(const [from,to] of [[2,3],[0,3],[1,4]]){h.state.step=from;await h.context.setStep(to);assert.equal(h.state.step,2);assert.match(h.get('setupGateMessage').textContent,/line 2/);}
   assert.equal(h.checks(),0);
 });
-test('valid metadata needs a preparation decision; optional credentials do not block explicit skip',async()=>{
+test('valid metadata needs a preparation decision; optional credentials do not block prepared context',async()=>{
   const h=harness();await h.select();h.setReady(false);await h.context.setStep(3);assert.equal(h.state.step,2);assert.match(h.get('setupGateMessage').textContent,/Prepare selected/);
   h.setReady(true);await h.context.setStep(3);assert.equal(h.state.step,3);await h.context.setStep(4);assert.equal(h.state.step,4);assert.equal(h.get('setupGateMessage').hidden,true);
 });
@@ -54,7 +54,8 @@ test('a pending check gates navigation and a newer Back action wins',async()=>{
 test('changed FASTQ sample IDs block progression even with a prepared selection',async()=>{
   const h=harness();await h.select();h.state.reads=[{name:'B.fastq.gz'}];await h.context.setStep(3);assert.equal(h.state.step,2);assert.match(h.get('setupGateMessage').textContent,/missing/);
 });
-test('credential guidance shows presence only and remains outside the step panels',()=>{
-  const h=harness();h.state.runner={desktop_mode:true,phylodynamics_ready:true,ebirdst_key_configured:false};h.context.renderCredentialHelp();assert.match(h.get('credentialStatus').textContent,/NCBI email: Configured/);assert.match(h.get('credentialStatus').textContent,/key: Not configured/);
-  const html=fs.readFileSync(path.join(__dirname,'../run.html'),'utf8');assert.match(html,/NCBI &amp; eBird access/);assert.match(html,/Additional surveillance data \(optional\)/);assert.match(html,/id="recheckMetadata"/);
+test('metadata preparation controls remain available',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'../run.html'),'utf8');
+  assert.match(html,/Additional surveillance data \(optional\)/);
+  assert.match(html,/id="recheckMetadata"/);
 });

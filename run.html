@@ -110,13 +110,6 @@
           </div>
         </section>
 
-        <details id="credentialHelp" class="summary-box" style="white-space:normal">
-          <summary>NCBI email and eBird access — add or update after setup</summary>
-          <p id="credentialStatus" role="status" aria-live="polite">Connect to WINGS to check saved credential status.</p>
-          <p id="credentialInstructions">In the Mac app, bring WINGS to the foreground and choose <strong>Settings → NCBI &amp; eBird access</strong>, then <strong>Add or update NCBI email</strong> or <strong>Add or update eBird access key</strong>. After saving, click Recheck saved access below.</p>
-          <p class="help">NCBI email is used for reference retrieval. The eBird Status and Trends access key is used for new seasonal-abundance downloads; it differs from the general eBird API key. Observation-file import does not use this key. You can leave these unconfigured when you do not use the features that need them.</p>
-          <button id="recheckCredentials" class="btn btn-secondary" type="button">Recheck saved access</button>
-        </details>
 
         <section class="wizard-step" data-step-panel="1" hidden>
           <div class="file-box">
@@ -173,10 +166,7 @@
               <label class="context-check"><input id="contextNetwork" type="checkbox" checked><span><strong>Allow surveillance-data downloads</strong><span class="context-description">Coordinates, dates, regions and species may be sent to providers.</span></span></label>
             </div>
             <div class="context-action-row"><button id="contextPrepare" type="button" class="btn context-primary">Prepare selected data</button><p id="contextStatus" role="status" aria-live="polite">Selected sources will be checked during preparation.</p></div>
-            <button id="contextSkip" type="button" class="btn btn-secondary">Skip additional data</button>
-            <label id="contextUnavailableReview" class="context-check" hidden><input id="contextAcceptUnavailable" type="checkbox"><span id="contextUnavailableMessage">I reviewed unavailable sources and want to continue with the available data.</span></label>
             <p id="contextProgressNote" class="context-note" hidden></p>
-            <p class="context-note">If a selected source is unavailable, review the reason and acknowledge proceeding with available data. Sequencing starts later.</p>
             <details id="contextAdvanced" class="context-advanced"><summary>Advanced settings</summary>
               <div class="context-settings-grid">
                 <div class="field"><label for="contextDays">Days before and after collection</label><input id="contextDays" type="number" min="1" max="365" value="30"></div>

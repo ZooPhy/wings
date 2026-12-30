@@ -8,19 +8,10 @@
   let createSettings = () => ({});
   let validateMetadata = async () => {};
   function setMetadataValidation(check) { validateMetadata = check; }
-  function unavailableSources() { return sources.filter(name => $(controls[name]).checked && records[name]?.status !== 'READY'); }
-  function isReady() { return Boolean(prepared && !preparing && (!unavailableSources().length || $('contextAcceptUnavailable')?.checked)); }
+  function isReady() { return Boolean(prepared && !preparing); }
   function notifyReadiness() {
-    const row = $('contextUnavailableReview'), message = $('contextUnavailableMessage');
-    const missing = unavailableSources();
-    if (row) row.hidden = !prepared || preparing || !missing.length;
-    if (message && missing.length) {
-      const names={ecology:'weather and migration',phenology:'seasonal bird patterns',public_genotypes:'public genotypes',ebird:'eBird observations',outbreak:'APHIS detections'};
-      message.textContent = 'Unavailable or incomplete: ' + missing.map(name=>names[name]).join(', ') + '. I reviewed the source messages and want to continue with available data.';
-    }
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new Event('wings-context-change'));
   }
-  function clearAcknowledgment() { if ($('contextAcceptUnavailable')) $('contextAcceptUnavailable').checked = false; }
   let prepared = null;
   let preparing = false;
   let connectionMessage = '';
@@ -296,7 +287,7 @@
   async function prepareOnly() {
     if(preparing)throw new Error('Surveillance-data preparation is already running.');
     if(window.WINGS_CONTEXT_PICKER?.isBusy())throw new Error('Finish choosing a folder first.');
-    preparing=true;prepared=null;clearAcknowledgment();notifyReadiness();
+    preparing=true;prepared=null;notifyReadiness();
     const unlock=lockInputs();
     $('contextPrepare').textContent='Preparing…';
     if($('contextPrepareHere'))$('contextPrepareHere').textContent='Preparing…';
@@ -335,7 +326,7 @@
   async function recoverPreparation() {
     const saved=recalled();
     if(!saved || preparing)return;
-    preparing=true;prepared=null;clearAcknowledgment();notifyReadiness();
+    preparing=true;prepared=null;notifyReadiness();
     // Restore the options used by this job; the metadata file must be selected
     // again before attaching results. Its signature is checked by readyForRun.
     const settings=saved.settings;
@@ -363,8 +354,7 @@
   }
   async function readyForRun() {
     const value=await input();
-    if(preparing || !prepared || prepared.signature!==value.signature)throw new Error('In Metadata, click Prepare selected data or Skip additional data before continuing.');
-    if(!isReady())throw new Error('Review the unavailable sources in Metadata, then acknowledge continuing with available data or change the selection and prepare again.');
+    if(preparing || !prepared || prepared.signature!==value.signature)throw new Error('In Metadata, click Prepare selected data before continuing.');
     return prepared;
   }
   async function attach(runId) {
@@ -378,28 +368,17 @@
   }
   function invalidate(event) {
     if(preparing)return;
-    if(event?.target?.id==='contextAcceptUnavailable'){notifyReadiness();return;}
     if(event?.target?.id!=='contextCoverage'){
       folderCheckRequest++;
       if($('contextFolderCheck'))$('contextFolderCheck').textContent='Selection changed. Check the folder again to confirm its contents and metadata coverage.';
       if($('contextDownloadHelp'))$('contextDownloadHelp').hidden=false;
     }
-    prepared=null;clearAcknowledgment();remember(null);records={};showStatus({status:'STALE'});notifyReadiness();
+    prepared=null;remember(null);records={};showStatus({status:'STALE'});notifyReadiness();
   }
-  $('contextSkip')?.addEventListener('click', async () => {
-    if (preparing) return;
-    try {
-      await validateMetadata();
-      for (const name of sources) $(controls[name]).checked = false;
-      invalidate();
-      await prepareOnly();
-    } catch(error) { report(error); }
-  });
-  $('contextAcceptUnavailable')?.addEventListener('change', notifyReadiness);
   $('contextSetup').addEventListener('input',invalidate);
   $('metadataFile').addEventListener('change',async()=>{
     if(preparing)return;
-    const previous = prepared; prepared = null; clearAcknowledgment(); notifyReadiness();
+    const previous = prepared; prepared = null; notifyReadiness();
     await Promise.resolve(); // Let the launcher register validation for the newly selected file.
     if(previous){
       try {if((await input()).signature===previous.signature){prepared=previous;showStatus({status:'READY',providers:records});notifyReadiness();return;}}catch(_){}
