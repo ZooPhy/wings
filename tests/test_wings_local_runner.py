@@ -447,6 +447,13 @@ def test_start_uses_persisted_task_limit_for_the_subprocess(tmp_path, monkeypatc
     monkeypatch.setattr(runner.shutil, "which", lambda _: "/tools/snakemake")
     monkeypatch.setattr(runner, "runtime_preflight", lambda: "/tools/snakemake")
     monkeypatch.setattr(runner, "require_docker", lambda config: None)
+    # This tests command construction, not the CI host's free RAM. Keep the
+    # real admission policy enabled, using a deterministic memory snapshot.
+    monkeypatch.setattr(runner.wings_memory, "snapshot", lambda: {
+        "total_bytes": 100 * 1024**3,
+        "available_bytes": 90 * 1024**3,
+        "cgroup_limits": [], "oom": None,
+    })
     monkeypatch.setattr(runner, "build_config", lambda _: (config_path, 5))
     monkeypatch.setattr(runner.subprocess, "Popen", popen)
     monkeypatch.setattr(
@@ -463,6 +470,8 @@ def test_start_uses_persisted_task_limit_for_the_subprocess(tmp_path, monkeypatc
     saved = runner.read_state("serial-run")
     assert saved["sample_count"] == 5
     assert saved["command"] == captured[0]
+    assert saved["memory_plan"]["budget_mb"] == 80 * 1024**3 // 1_000_000
+    assert f"porechop:mem_mb={saved['memory_plan']['budget_mb']}" in captured[0]
 
 
 def test_serial_task_resource_prevents_overlapping_single_core_jobs(tmp_path, monkeypatch):
