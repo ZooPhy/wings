@@ -7,7 +7,7 @@ FROM mambaorg/micromamba:2.3.2
 ARG TARGETARCH
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl unzip git procps bzip2 make gcc g++ \
+    ca-certificates curl unzip git procps bzip2 make gcc g++ chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=dockercli-amd64 /usr/local/bin/docker /opt/wings-desktop/bin/docker-amd64
 COPY --from=dockercli-arm64 /usr/local/bin/docker /opt/wings-desktop/bin/docker-arm64
@@ -21,6 +21,7 @@ ENV PATH=/opt/conda/bin:/usr/local/bin:/usr/bin:/bin \
     CONDA_EXE=/opt/conda/bin/conda CONDA_PYTHON_EXE=/opt/conda/bin/python \
     CONDA_PREFIX=/opt/conda CONDA_DEFAULT_ENV=base \
     CONDA_SOLVER=libmamba DOCKER_HOST=unix:///var/run/docker.sock \
+    BROWSER_PATH=/usr/bin/chromium \
     WINGS_DOCKER_CLI_ARCH=${TARGETARCH} \
     DOCKER_DEFAULT_PLATFORM=linux/amd64 PYTHONUNBUFFERED=1
 RUN conda config --system --set channel_priority strict \

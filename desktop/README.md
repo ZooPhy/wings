@@ -1,6 +1,35 @@
 # WINGS Desktop — developer preview 0.1.14
 
 
+## Unreleased: read QC CPU allocation and native plot exports
+
+New desktop/local-runner analyses derive Porechop's default threads per sample
+from the selected CPU budget divided by the smaller of the parallel-task limit
+and sample count (rounded down, minimum one). For 30 samples, 4 cores and 2 tasks
+this gives 2 threads per Porechop job. Four cores with one task gives 4 threads.
+An explicit `porechop_threads` in repository `config.yaml` still takes precedence;
+Snakemake continues to enforce the total CPU budget. This changes resource
+allocation, not adapter or filtering thresholds. Actual utilization depends on
+the Porechop stage and installed counter build.
+
+The desktop runtime includes its architecture's Debian Chromium and fonts, with
+`BROWSER_PATH=/usr/bin/chromium`. `scripts/run_nanoplot.py` selects this browser
+before importing NanoPlot and redirects NanoPlot's Plotly downloader calls to the
+installed executable. This avoids Chrome-for-Testing downloads on Linux ARM64.
+Other installations can set `BROWSER_PATH` or provide Chromium/Chrome on PATH.
+The existing download/fallback behavior is retained when no browser is installed.
+
+Rebuild the desktop app and runtime after merging. Finish or stop active jobs,
+choose **Settings → Stop WINGS service**, install the rebuilt app and reopen the
+workspace. Create a **new run** to use automatic Porechop allocation. Resume keeps
+the original execution configuration, including its previous thread count.
+Existing completed NanoPlot outputs are not automatically regenerated.
+
+Desktop CI now runs `desktop/tests/smoke_nanoplot.py` in the real NanoPlot Conda
+environment on both AMD64 and ARM64. It checks actual PNG contents, statistics,
+HTML and absence of browser/export warnings. These architecture checks must pass
+before publishing the rebuilt app.
+
 ## Unreleased: case-sensitive Linux dependency storage
 
 The launcher now uses two persistent Docker-managed volumes per workspace for
