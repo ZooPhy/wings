@@ -245,7 +245,6 @@
       $("runnerText").textContent = localMode ? "Local runner unavailable" : "Open local runner to execute";
       $("openLocalRunner").hidden = localMode;
     }
-    renderCredentialHelp();
     syncStorage();
     if(!state.runId)checkDocker(false);
     if (state.step === 4) renderPreflight();
@@ -311,16 +310,6 @@
     pollStatus();
   }
 
-
-  function renderCredentialHelp() {
-    const status = $('credentialStatus');
-    if (!status) return;
-    if (!state.runner) { status.textContent = 'Connect to the local WINGS runner to check saved access.'; return; }
-    const ncbi = state.runner.phylodynamics_ready ? 'Configured' : 'Not configured';
-    const ebird = state.runner.ebirdst_key_configured === undefined ? 'Status unavailable — update the runner' : state.runner.ebirdst_key_configured ? 'Configured' : 'Not configured';
-    status.textContent = `NCBI email: ${ncbi}. eBird Status and Trends key: ${ebird}. Saved status does not verify provider access; cached abundance data may still be usable without a key.`;
-    if (!state.runner.desktop_mode) $('credentialInstructions').textContent = 'For a native/cluster runner, set NCBI_EMAIL and EBIRDST_ACCESS_KEY in the environment that starts WINGS, then restart the runner. For the Mac desktop app, use Settings → NCBI & eBird access and recheck after saving.';
-  }
 
   let metadataRequest = 0, metadataTask = Promise.resolve();
   function metadataReady() {
@@ -544,7 +533,7 @@
           : "Connect to an updated local runner to verify storage."],
       phylodynamicsPreflight(),
       [readsOk, "Sequence inputs", readsOk ? `${state.reads.length} FASTQ file(s) selected` : "Select FASTQ files with one consistent extension"],
-      [Boolean(window.WINGS_CONTEXT_SETUP?.isReady?.()), "Additional surveillance data", "Prepare the selection or choose Skip additional data in Metadata; review unavailable sources."],
+      [Boolean(window.WINGS_CONTEXT_SETUP?.isReady?.()), "Additional surveillance data", "Prepare selected data in Metadata."],
       [metadataOk, "Metadata validation", metadataOk ? `${state.metadataIds.length} sample rows detected` : (state.metadataError || "Select metadata.tsv")],
       [match.ok, "Sample matching", match.detail],
       [Boolean($("runName").value.trim()), "Run name", $("runName").value.trim() || "Enter a run name"]
@@ -999,7 +988,6 @@
     refreshMetadataValidation();
   });
   $('recheckMetadata')?.addEventListener('click', refreshMetadataValidation);
-  $('recheckCredentials')?.addEventListener('click', checkRunner);
   window.WINGS_CONTEXT_SETUP?.setMetadataValidation?.(requireValidMetadata);
   document.addEventListener('wings-context-change', () => { if (state.step === 4) renderPreflight(); });
   ["runName", "cores", "maxParallelJobs", "optGenoflu", "optVadr", "optPhylogeny", "optPhylodynamics", "phylodynamicsMethod", "optExplorer"].forEach((id) => $(id).addEventListener("change", () => { if (state.step === 4) renderPreflight(); }));
