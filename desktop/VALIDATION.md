@@ -207,3 +207,17 @@ Not run in this Linux build environment:
 been run by GitHub or on a Mac as part of this delivery. The ZIP is unsigned.
 The public release should remain blocked until container tests, clean-Mac
 acceptance and signed distribution checks pass.
+
+
+## Native controller release acceptance
+
+The launcher now selects ARM64 or AMD64 from the local Docker engine.
+Mock launcher tests cover selection, image mismatch rejection, legacy service
+protection, and isolated architecture caches. They do not validate execution.
+
+Both architecture jobs in desktop CI must build the controller, pass the existing
+smoke checks, and create and probe the Porechop environment. Before release,
+test a full representative workflow on Apple Silicon and Intel, including all
+selected rule environments. Verify the runtime and Conda platform, exercise
+upgrade with an existing workspace, and record any missing ARM64 dependencies.
+IRMA and VADR retain AMD64 images and must be reported as emulated on ARM.

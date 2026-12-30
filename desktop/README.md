@@ -298,7 +298,7 @@ Version 0.1.1 fixes Docker credential-helper lookup when opening WINGS from
 Finder. The launcher adds Docker's executable/helper directories to its own
 PATH, including the resolved target of a symlinked Docker CLI. Docker login
 settings and saved credentials are preserved. It also removes redundant
-Dockerfile platform warnings; builds still explicitly target Linux AMD64.
+Dockerfile platform warnings; that version explicitly targeted Linux AMD64.
 
 To update after a setup failure, quit WINGS, replace WINGS.app,
 then reopen it. The saved workspace is reused automatically. No terminal or
@@ -314,8 +314,8 @@ signed or notarized production release.
 1. Extract the ZIP. Drag **WINGS.app** into Applications.
 2. Install Docker Desktop for your Mac if it is not already installed. Open it
    and finish its first-run setup. Use the Apple Silicon Docker Desktop installer
-   on an Apple Silicon Mac; the analysis runtime currently uses Linux AMD64
-   emulation on that platform.
+   on an Apple Silicon Mac. The controller and Conda environments now target
+   the local Docker engine architecture. IRMA and VADR still use AMD64 images.
 3. Open WINGS. Choose the parent folder for a new **WINGS Workspace**. Prefer a
    local disk with substantial free space; sequence reads, BLAST references,
    Docker images and environments can occupy many gigabytes. A 50 GB free-space
@@ -337,7 +337,7 @@ Startup image checks and downloads run through the native Mac Docker CLI, using
 the same local Docker context and credential helpers as the launcher. They use
 `docker image inspect --platform linux/amd64`, which requires Docker API 1.49 or
 newer (see [Docker image inspect](https://docs.docker.com/reference/cli/docker/image/inspect/)).
-An ARM64-only image does not satisfy the desktop runtime's AMD64 requirement.
+These checks apply to the pinned IRMA and VADR images, independently of the controller architecture.
 IRMA remains version 1.3.5: setup uses CDC's Docker Hub AMD64 manifest
 `sha256:96357063a678fd5887598b093a53373ae286a2eb0155520feae8b72904bcdda8`
 and retains the workflow's `ghcr.io/cdcgov/irma:v1.3.5` local alias. The matching
@@ -351,8 +351,8 @@ The controller bundles Docker CLI 28.3.3 for both AMD64 and ARM64, pinned to the
 official image index
 `sha256:0135662b510037ea581d99c2e5929c5e01185139c0b86986a418bd4da0b98a44`.
 The native host CLI queries the Docker engine architecture; the launcher passes
-that selection into the controller for analysis jobs. The scientific runtime,
-Conda environments and default analysis image platform remain Linux AMD64.
+that selection into the controller for analysis jobs. The controller and Conda environments follow that architecture.
+The default platform for external IRMA/VADR tool images remains Linux AMD64.
 Setup tests the selected CLI through the controller's Python before serving the
 browser interface. A failing CLI therefore stops setup instead of surfacing as
 an unexplained Resume rejection. The separate Jupyter kernel timeout is not
@@ -411,9 +411,14 @@ it is not claimed to be an official upstream release. Source integrity is checke
 before launch. No user reads, real analysis outputs, local credentials, or local
 config.yaml are bundled. The root config.yaml is generated from the example.
 
-Default runtime architecture is Linux AMD64 on both Intel and Apple Silicon
-Macs. This avoids mixing Intel Conda with native ARM Python. Emulation can be
-slower; native ARM tool support remains future work. macOS 13+ is the app bundle's
+The launcher selects Linux ARM64 on an ARM64 Docker engine and Linux AMD64
+on an Intel engine. Image tags include the architecture and setup verifies it.
+ARM environments and package caches use separate Docker volumes. Existing
+Intel caches are retained. A running legacy service must be stopped explicitly
+after its jobs finish or are stopped in the browser before upgrading.
+Setup records the controller and external tool platforms in
+`.desktop/runtime-platform.json`. IRMA and VADR still use pinned AMD64 images.
+This patch requires native ARM64 CI and Mac acceptance before release. macOS 13+ is the app bundle's
 minimum, but Docker Desktop's own supported macOS versions also apply.
 
 The optional local Ollama briefing integration now uses the configured Mac
