@@ -7,7 +7,15 @@ permissions:
   contents: read
 jobs:
   controller:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,32 +36,37 @@ jobs:
       - name: Bundle only distributable source
         run: python desktop/package.py --source . --output /tmp/wings-dist
       - name: Build the actual controller runtime
-        run: docker build --platform linux/amd64 -t wings-desktop-ci desktop/runtime
+        run: docker build --platform linux/${{ matrix.arch }} -t wings-desktop-ci desktop/runtime
       - name: Verify an installed source snapshot and Fast/BEAST DAGs
         run: |
           mkdir -p /tmp/wings-workspace/release
           tar -xzf /tmp/wings-dist/WINGS.app/Contents/Resources/source.tar.gz -C /tmp/wings-workspace/release
-          docker run --rm --platform linux/amd64 \
+          docker run --rm --platform linux/${{ matrix.arch }} \
             --mount type=bind,source=/tmp/wings-workspace,target=/tmp/wings-workspace \
             wings-desktop-ci smoke --repo /tmp/wings-workspace/release --workspace /tmp/wings-workspace
+      - name: Check the native read-processing dependency
+        run: |
+          docker run --rm --platform linux/${{ matrix.arch }} --entrypoint bash \
+            --mount type=bind,source="$PWD",target=/source,readonly \
+            wings-desktop-ci -ec 'conda env create -p /tmp/porechop -f /source/envs/porechop.yaml && conda run -p /tmp/porechop porechop_abi --help'
       - name: Retain resolved dependency versions
         run: docker run --rm --entrypoint cat wings-desktop-ci /opt/conda-explicit.txt > /tmp/conda-explicit.txt
       - name: Verify controller Docker client against the real CI daemon
         run: |
-          docker run --rm --platform linux/amd64 \
-            --env WINGS_DOCKER_CLI_ARCH=amd64 \
+          docker run --rm --platform linux/${{ matrix.arch }} \
+            --env WINGS_DOCKER_CLI_ARCH=${{ matrix.arch }} \
             --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
             --mount type=bind,source=/tmp/wings-workspace,target=/tmp/wings-workspace \
             wings-desktop-ci docker-check --repo /tmp/wings-workspace/release --workspace /tmp/wings-workspace
       - name: Build and query a tiny real BLAST database in a path containing spaces
         run: |
-          docker run --rm --platform linux/amd64 --entrypoint python \
+          docker run --rm --platform linux/${{ matrix.arch }} --entrypoint python \
             --mount type=bind,source=/tmp/wings-workspace,target=/tmp/wings-workspace \
             wings-desktop-ci -m unittest discover \
             -s /tmp/wings-workspace/release/tests -p test_blast_setup_spaces.py -v
       - uses: actions/upload-artifact@v4
         with:
-          name: controller-dependencies
+          name: controller-dependencies-${{ matrix.arch }}
           path: /tmp/conda-explicit.txt
   mac-app:
     runs-on: macos-15

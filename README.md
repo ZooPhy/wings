@@ -31,7 +31,7 @@ WINGS was developed in support of the [Pandemic ESCAPE Center](http://www.escape
 | **Command line / HPC** | Scripted analyses, custom configuration, or scheduled cluster work. | Snakemake, Conda/Mamba, and the appropriate Docker, Apptainer, Singularity or local IRMA installation. See the [command-line guide](docs/command-line-guide.md). |
 | **Report viewer / demo** | Explore completed results without installing the analysis pipeline. | Open the [WINGS portal](https://wings.scotchlab.org/) and load a `.wings` bundle or the demo. Bundle viewing is local to the browser. |
 
-The project documents evaluated native Apple Silicon and Linux ARM64/SLURM configurations. These are distinct from the desktop preview, which runs a **Linux AMD64 runtime through Docker**, including on Apple Silicon. Windows/WSL2 workflow validation remains pending. The app's minimum declared macOS version is 13; Docker Desktop has its own [system requirements](https://docs.docker.com/desktop/setup/install/mac-install/).
+The project documents evaluated native Apple Silicon and Linux ARM64/SLURM configurations. The desktop source now selects the Docker engine architecture for its controller and Conda environments (ARM64 on Apple Silicon, AMD64 on Intel). IRMA and VADR retain their pinned AMD64 tool images. ARM64 desktop image builds and full workflow acceptance remain to be verified before publishing a native-runtime release. Windows/WSL2 workflow validation remains pending. The app's minimum declared macOS version is 13; Docker Desktop has its own [system requirements](https://docs.docker.com/desktop/setup/install/mac-install/).
 
 ## Desktop setup
 

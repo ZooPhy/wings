@@ -33,7 +33,9 @@ if a[:2]==['image','inspect']:
   record=s.get('tools',{}).get(a[-1])
   if not record:fail()
   out(record)
- if 'image' not in s:fail()
+ if a[-1] not in s.get('images',{}):fail()
+ s['image'],s['image_platform']=s['images'][a[-1]]
+ if '{{.Os}}/{{.Architecture}}' in a:out(os.environ.get('MOCK_IMAGE_PLATFORM',s.get('image_platform','linux/amd64')))
  out(s['image'])
 if a[0]=='pull':
  if a[1:3]!=['--platform','linux/amd64']:fail()
@@ -63,13 +65,17 @@ if a[:2]==['volume','create']:
 if a[0]=='build':
  if os.environ.get('MOCK_REQUIRE_CREDENTIAL_HELPER'):
   subprocess.run(['docker-credential-desktop','get'],input=b'fixture-registry\n',check=True)
- s['image']=a[a.index('--label')+1].split('=',1)[1];out()
+ s['image_platform']=a[a.index('--platform')+1]
+ s['image']=a[a.index('--label')+1].split('=',1)[1]
+ s.setdefault('images',{})[a[a.index('-t')+1]]=[s['image'],s['image_platform']]
+ out()
 if a[0]=='inspect':
  if 'container' not in s:fail()
  fmt=a[a.index('--format')+1] if '--format' in a else ''
  if 'workspace' in fmt:out(s['container']['workspace'])
  if 'source' in fmt:out(s['container']['source'])
  if 'runtime' in fmt:out(s['container']['runtime'])
+ if 'platform' in fmt:out(s['container'].get('platform',''))
  if 'folders' in fmt:out(s['container']['folders'])
  if 'Running' in fmt:out('true' if s['container']['running'] else 'false')
  out('{}')

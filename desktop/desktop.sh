@@ -116,13 +116,14 @@ finish() {
 trap finish EXIT
 stage 'Checking Docker Desktop…'
 [[ "$(d info --format '{{.OSType}}')" == linux ]] || { echo 'Docker must run Linux containers.' >&2; exit 14; }
-# Ask the native host CLI about the actual Linux VM, not uname inside the
-# emulated scientific environment (which reports x86_64 on Apple Silicon).
+# Select the controller and Conda architecture from the local Docker engine.
 case "$(d info --format '{{.Architecture}}')" in
     arm64|aarch64) docker_cli_arch=arm64;;
     amd64|x86_64) docker_cli_arch=amd64;;
     *) echo 'Unsupported Docker engine architecture for WINGS Desktop.' >&2; exit 14;;
 esac
+runtime_platform="linux/$docker_cli_arch"
+stage "Analysis runtime: $runtime_platform. IRMA and VADR use AMD64 tool images."
 email="${3:-}"
 if [[ -n "$email" ]]; then
     [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo 'Enter a valid contact email address.' >&2; exit 15; }
@@ -156,9 +157,11 @@ observed="$(shasum -a 256 "$RESOURCES/source.tar.gz" | awk '{print $1}')"
 [[ "$observed" == "$source_hash" ]] || { echo 'Application source archive is damaged. Download it again.' >&2; exit 16; }
 runtime_hash="$(cat "$RESOURCES/runtime.sha256")"
 [[ "$runtime_hash" =~ ^[0-9a-f]{64}$ ]] || exit 16
-image="wings-desktop-runtime:${runtime_hash:0:16}"
+image="wings-desktop-runtime:${runtime_hash:0:16}-$docker_cli_arch"
 repo="$workspace/releases/$source_hash/app"
 if owned && running; then
+    old_platform="$(d inspect --format '{{index .Config.Labels "org.wings.desktop.platform"}}' "$container")"
+    [[ "$old_platform" == "$runtime_platform" ]] || { echo 'The running service uses a different or legacy runtime. Finish or stop jobs in its browser, then use Settings → Stop WINGS service and reopen WINGS.' >&2; exit 17; }
     old="$(d inspect --format '{{index .Config.Labels "org.wings.desktop.source"}}' "$container")"
     old_runtime="$(d inspect --format '{{index .Config.Labels "org.wings.desktop.runtime"}}' "$container")"
     [[ "$old" == "$source_hash" && "$old_runtime" == "$runtime_hash" ]] || { echo 'An earlier WINGS version is running. Finish or stop jobs in its browser, then use Settings → Stop WINGS service before opening this version.' >&2; exit 17; }
@@ -199,16 +202,23 @@ if [[ ! -e "$repo/.snakemake" ]]; then ln -s "$workspace/cache/snakemake" "$repo
 stage 'Checking the analysis runtime…'
 if ! d image inspect "$image" >/dev/null 2>&1; then
     stage 'Preparing the analysis runtime. The first download may take a while…'
-    d build --platform linux/amd64 --label org.wings.desktop.runtime="$runtime_hash" \
+    d build --platform "$runtime_platform" --label org.wings.desktop.runtime="$runtime_hash" \
         -t "$image" "$RESOURCES/runtime"
 fi
 [[ "$(d image inspect --format '{{index .Config.Labels "org.wings.desktop.runtime"}}' "$image")" == "$runtime_hash" ]] || { echo 'Runtime image identity mismatch.' >&2; exit 18; }
+[[ "$(d image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" == "$runtime_platform" ]] || { echo 'Runtime image architecture mismatch.' >&2; exit 18; }
+printf '{"controller_platform":"%s","tool_image_platform":"linux/amd64"}\n' "$runtime_platform" > "$state/runtime-platform.json"
 # Conda embeds its install prefix in scripts and binaries. Use a stable,
 # space-free container path across app releases; leave legacy caches intact.
 # Both extracted packages and installed Linux environments must live on the
 # Docker VM filesystem. Mac bind mounts can collapse case-distinct filenames.
 conda_env_volume="wings-conda-envs-v3-$workspace_id"
 conda_pkg_volume="wings-conda-pkgs-v3-$workspace_id"
+# Preserve existing Intel caches and give ARM environments independent storage.
+if [[ "$docker_cli_arch" == arm64 ]]; then
+    conda_env_volume="$conda_env_volume-arm64"
+    conda_pkg_volume="$conda_pkg_volume-arm64"
+fi
 ensure_conda_volume() {
     local name="$1" role="$2" record
     if ! d volume inspect "$name" >/dev/null 2>&1; then
@@ -225,7 +235,7 @@ ensure_conda_volume() {
 stage 'Checking persistent Linux dependency storage…'
 ensure_conda_volume "$conda_env_volume" envs
 ensure_conda_volume "$conda_pkg_volume" pkgs
-common=(--platform linux/amd64 "${input_mounts[@]}" --env "WINGS_HOST_HOME=$host_home" --env "WINGS_BROWSE_ROOTS=$browse_roots" --mount "type=bind,source=$workspace,target=$workspace" \
+common=(--platform "$runtime_platform" "${input_mounts[@]}" --env "WINGS_HOST_HOME=$host_home" --env "WINGS_BROWSE_ROOTS=$browse_roots" --mount "type=bind,source=$workspace,target=$workspace" \
     --mount "type=volume,source=$conda_env_volume,target=/opt/wings-conda-envs,volume-nocopy" \
     --mount "type=volume,source=$conda_pkg_volume,target=/opt/wings-conda-pkgs,volume-nocopy" \
     --env WINGS_DESKTOP_CONDA_PKGS_DIR=/opt/wings-conda-pkgs \
@@ -255,6 +265,7 @@ d run -d --init --name "$container" "${common[@]}" \
     --label org.wings.desktop.folders="$folders_hash" \
     --label org.wings.desktop.source="$source_hash" \
     --label org.wings.desktop.runtime="$runtime_hash" \
+    --label org.wings.desktop.platform="$runtime_platform" \
     --log-opt max-size=10m --log-opt max-file=3 \
     "$image" serve --repo "$repo" --workspace "$workspace" >/dev/null
 port="$(d port "$container" 8766/tcp | sed -n 's/^127\.0\.0\.1://p')"

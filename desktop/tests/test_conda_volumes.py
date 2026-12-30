@@ -32,6 +32,7 @@ class VolumeLauncherTests(unittest.TestCase):
     def setUp(self):
         self.launcher = test_launcher.LauncherTests()
         self.launcher.setUp()
+        self.launcher.env["MOCK_ENGINE_ARCH"] = "amd64"
         self.addCleanup(self.launcher.tearDown)
         self.state = self.launcher.root / 'docker-state.json'
         self.wid = hashlib.sha256(str(self.launcher.workspace.resolve()).encode()).hexdigest()[:16]

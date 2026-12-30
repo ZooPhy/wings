@@ -29,7 +29,7 @@ class NativeDockerLauncherTests(unittest.TestCase):
         calls = json.loads((self.launcher.root / 'docker-state.json').read_text())['calls']
         return [c[2:] if c[:2] == ['--context', 'desktop-linux'] else c for c in calls]
 
-    def test_engine_architecture_selects_client_and_keeps_analysis_amd64(self):
+    def test_engine_architecture_selects_client_and_controller(self):
         for engine, selected in [('arm64', 'arm64'), ('aarch64', 'arm64'),
                                  ('x86_64', 'amd64'), ('amd64', 'amd64')]:
             with self.subTest(engine=engine):
@@ -39,7 +39,7 @@ class NativeDockerLauncherTests(unittest.TestCase):
                 runs = [c for c in self.calls() if c[0] == 'run']
                 start = [c for c in runs if '-d' in c][-1]
                 self.assertIn('WINGS_DOCKER_CLI_ARCH=' + selected, start)
-                self.assertEqual(start[start.index('--platform') + 1], 'linux/amd64')
+                self.assertEqual(start[start.index('--platform') + 1], 'linux/' + selected)
                 check = [c for c in runs if 'docker-check' in c][-1]
                 self.assertIn('WINGS_DOCKER_CLI_ARCH=' + selected, check)
                 self.assertLess(self.calls().index(check), self.calls().index(start))
@@ -69,7 +69,10 @@ class NativeDockerLauncherTests(unittest.TestCase):
             workspace = Path(tmp).resolve(); repo = workspace / 'release'; repo.mkdir()
             with patch.object(sys, 'argv', ['controller', 'docker-check', '--repo', str(repo), '--workspace', str(workspace)]), \
                  patch.object(controller, 'verify'), patch.object(controller.os, 'chdir'), \
-                 patch.dict(controller.os.environ), patch.object(controller.subprocess, 'run') as run:
+                 patch.dict(controller.os.environ, {
+                     'WINGS_DESKTOP_CONDA_PREFIX': str(workspace / 'conda-envs'),
+                     'WINGS_DESKTOP_CONDA_PKGS_DIR': str(workspace / 'conda-pkgs'),
+                 }), patch.object(controller.subprocess, 'run') as run:
                 controller.main()
             self.assertEqual([c.args[0] for c in run.call_args_list], [
                 ['docker', 'version'], ['docker', 'info', '--format', '{{.OSType}}/{{.Architecture}}']])
