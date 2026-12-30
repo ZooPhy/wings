@@ -333,6 +333,10 @@ def build_config(run_id: str) -> tuple[Path, int]:
 
     example = REPO_ROOT / "config" / "config.example.yaml"
     config = yaml.safe_load(example.read_text(encoding="utf-8")) or {}
+    # Snakemake's --cores is only a ceiling; Porechop needs its own allocation.
+    # Budget for concurrent samples while preserving an explicit local override.
+    cores, jobs = execution_limits(state)
+    config["porechop_threads"] = max(1, cores // min(jobs, len(sample_ids)))
     # Share the opt-in Porechop backend with terminal runs without copying other settings.
     local_config_path = REPO_ROOT / "config.yaml"
     if local_config_path.is_file():

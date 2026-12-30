@@ -1090,7 +1090,8 @@ rule all:
 # -----------------------------------------------------------------------------
 rule nanoplot:
     input:
-        fastq=lambda wildcards: SAMPLE_FASTQ[wildcards.sample]
+        fastq=lambda wildcards: SAMPLE_FASTQ[wildcards.sample],
+        runner="scripts/run_nanoplot.py"
     output:
         done=touch(f"{RESULTS}/{{sample}}/nanoplot/done.txt")
     log:
@@ -1109,17 +1110,7 @@ rule nanoplot:
         mkdir -p "$(dirname {output.done:q})"
         exec > >(tee -a {log:q}) 2>&1
 
-        if [[ {params.install_chrome:q} == "true" ]]; then
-            python - <<'PY'
-try:
-    from choreographer.cli._cli_utils import get_chrome_sync
-    get_chrome_sync()
-except Exception as exc:
-    print(f"Chrome setup skipped: {{exc}}")
-PY
-        fi
-
-        NanoPlot \
+        python {input.runner:q} --install-chrome {params.install_chrome:q} -- \
             --fastq {input.fastq:q} \
             --threads {threads} \
             --tsv_stats \
