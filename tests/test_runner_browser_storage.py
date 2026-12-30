@@ -25,6 +25,9 @@ class BrowserStorageTests(unittest.TestCase):
         cache_probe = patch.object(self.runner, 'conda_cache_default', return_value=self.default_cache)
         cache_probe.start()
         self.addCleanup(cache_probe.stop)
+        memory = patch.object(self.runner.wings_memory, 'snapshot', return_value={
+            'total_bytes': 100 * 1024**3, 'available_bytes': 90 * 1024**3, 'oom': None})
+        memory.start(); self.addCleanup(memory.stop)
         self.runner.RUNS_ROOT = self.runner.prepare_storage_directory(str(self.root / 'original'))
 
     def settings(self, name='project'):

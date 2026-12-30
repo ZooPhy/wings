@@ -300,6 +300,7 @@
     $("runLog").textContent = "Waiting for log output…";
     $("stopRun").disabled = true;
     $("resumeRun").hidden = true;
+    $("resumeSerialRun").hidden = true;
     $("resultsLink").hidden = true;
     $("resultsLink").removeAttribute("href");
     renderTimeline();
@@ -844,6 +845,8 @@
       renderAttempts(run.attempts);
       $("resumeRun").hidden = !run.can_resume;
       $("resumeRun").disabled = state.resumePending;
+      $("resumeSerialRun").hidden = !run.can_resume || !run.memory_failure;
+      $("resumeSerialRun").disabled = state.resumePending;
       $("stopRun").disabled = run.status !== "running";
       const resultsReady = run.status === "complete";
       $("resultsLink").hidden = !resultsReady;
@@ -939,7 +942,7 @@
     }
   }
 
-  async function resumeRun() {
+  async function resumeRun(serial = false) {
     if (!state.runId || state.resumePending) return;
     const runId = state.runId;
     state.statusRequest += 1;
@@ -947,8 +950,9 @@
     state.resumePending = true;
     $("resumeRun").disabled = true;
     $("resumeRun").textContent = "Resuming…";
+    $("resumeSerialRun").disabled = true;
     try {
-      const response = await fetch(`${localOrigin}/api/runs/${encodeURIComponent(runId)}/resume`, {method: "POST"});
+      const response = await fetch(`${localOrigin}/api/runs/${encodeURIComponent(runId)}/${serial ? "resume-serial" : "resume"}`, {method: "POST"});
       if (!response.ok) {
         const error = await response.json();
         throw new Error(error.error || "The runner could not resume this run.");
@@ -963,6 +967,7 @@
       state.resumePending = false;
       $("resumeRun").disabled = false;
       $("resumeRun").textContent = "Resume run";
+      $("resumeSerialRun").disabled = false;
     }
   }
 
@@ -1024,7 +1029,17 @@
     button.textContent = "Resume run";
     $("stopRun").before(button);
   }
-  $("resumeRun").addEventListener("click", resumeRun);
+  if (!$("resumeSerialRun")) {
+    const button = document.createElement("button");
+    button.id = "resumeSerialRun";
+    button.className = "btn btn-secondary";
+    button.type = "button";
+    button.hidden = true;
+    button.textContent = "Resume with one task";
+    $("resumeRun").after(button);
+  }
+  $("resumeRun").addEventListener("click", () => resumeRun());
+  $("resumeSerialRun").addEventListener("click", () => resumeRun(true));
   $("savedRunSelect").addEventListener("change", (event) => openRun(event.target.value));
   $("refreshRuns").addEventListener("click", refreshRuns);
 
