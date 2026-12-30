@@ -32,6 +32,7 @@ import context_setup
 import context_runner
 from wings_credentials import runtime_environment
 import wings_ollama
+import wings_memory
 
 try:
     import yaml
@@ -479,7 +480,7 @@ def conda_environment_prefix() -> Path:
 
 def workflow_command(executable: str, config_path: Path, state: dict) -> list[str]:
     cores, jobs = execution_limits(state)
-    return [
+    command = [
         executable,
         "--snakefile", str(REPO_ROOT / "Snakefile"),
         "--configfile", str(config_path),
@@ -492,6 +493,19 @@ def workflow_command(executable: str, config_path: Path, state: dict) -> list[st
         "--rerun-incomplete",
         "--printshellcmds",
     ]
+
+    memory = state.get("memory_plan")
+    if memory:
+        budget = int(memory["budget_mb"])
+        position = command.index("--default-resources")
+        command[position:position] = [f"mem_mb={budget}", "wings_porechop_slots=1"]
+        position = command.index("--set-resource-scopes")
+        command[position:position] = ["mem_mb=1000"]
+        position = command.index("--rerun-incomplete")
+        command[position:position] = ["mem_mb=global", "wings_porechop_slots=global",
+                                     "--set-resources", f"porechop:mem_mb={budget}",
+                                     "porechop:wings_porechop_slots=1"]
+    return command
 
 
 def stage_progress(state: dict, log_text: str) -> dict[str, dict]:
@@ -691,6 +705,8 @@ def launcher_status_log(log_path: Path) -> tuple[str, str]:
                     ):
                         metadata = True
                         records.append(line)
+                    elif re.search(r"(?:exit (?:status|code)|exited with (?:status|code))\s*[:=]?\s*137\b", line, re.I):
+                        records.append(line)
                     elif line.startswith("Finished jobid:"):
                         metadata = False
                         records.append(line)
@@ -802,6 +818,7 @@ def reconcile_state(run_id: str) -> dict:
         if attempt is not None:
             attempt.update(status=status, finished_at=finished, exit_code=code,
                            status_recovery=state["status_recovery"])
+        capture_memory_end(state)
         write_state(run_id, state)
         PROCESSES.pop(run_id, None)
         return state
@@ -817,6 +834,11 @@ def enriched_state(run_id: str) -> dict:
     state["stages"] = {stage: detail["status"] for stage, detail in state["stage_progress"].items()}
     state["status_scope"] = "launcher_attempt"
     state["failures"] = failure_details(run_dir(run_id), log_text)
+    attempt = next((a for a in state.get("attempts", []) if a.get("attempt_id") == state.get("active_attempt")), {})
+    memory_failure = wings_memory.failure(log_text, attempt.get("memory_before"), attempt.get("memory_after")) if state.get("status") in {"failed", "interrupted"} else None
+    state["memory_failure"] = memory_failure
+    if memory_failure:
+        state["failures"].insert(0, {"rule": "memory", "logs": [], **memory_failure})
     for index, failure in enumerate(state["failures"]):
         failure["log_urls"] = [
             f"/api/runs/{run_id}/failure-log?failure={index}&log={log_index}"
@@ -829,6 +851,41 @@ def enriched_state(run_id: str) -> dict:
     for attempt in state.get("attempts", []):
         attempt["log_url"] = f"/api/runs/{run_id}/attempt-log?attempt={attempt['attempt_id']}"
     return state
+
+
+def capture_memory_end(state: dict) -> None:
+    """Persist diagnostics without changing completion status if the probe fails."""
+    attempt = next((a for a in state.get("attempts", [])
+                    if a.get("attempt_id") == state.get("active_attempt")), None)
+    if attempt is None or "memory_before" not in attempt or "memory_after" in attempt:
+        return
+    try:
+        attempt["memory_after"] = wings_memory.snapshot()
+    except ValueError as error:
+        attempt["memory_after"] = {"error": str(error)}
+
+
+def reserved_memory_mb(run_id: str) -> int:
+    """Avoid promising the same free memory to two launches in this service."""
+    reserved = 0
+    known_ids = set(PROCESSES) | set(RUN_LOCATIONS)
+    known_ids.update(path.parent.name for path in RUNS_ROOT.glob("*/state.json"))
+    for other_id in known_ids - {run_id}:
+        process = PROCESSES.get(other_id)
+        try:
+            other = read_state(other_id)
+        except FileNotFoundError:
+            if process is None or process.poll() is not None:
+                continue
+            raise ValueError("An active WINGS analysis has no saved memory budget. Wait for it to finish.")
+        active = process.poll() is None if process is not None else (
+            other.get("status") in {"running", "stopping"} and recorded_process_alive(other) is not False)
+        if active:
+            memory = other.get("memory_plan")
+            if not memory:
+                raise ValueError("Another WINGS analysis is running without a memory budget. Wait for it to finish.")
+            reserved += int(memory["budget_mb"])
+    return reserved
 
 
 def wait_for_process(run_id: str, process: subprocess.Popen[str], log_handle) -> None:
@@ -848,6 +905,7 @@ def wait_for_process(run_id: str, process: subprocess.Popen[str], log_handle) ->
         for attempt in state.get("attempts", []):
             if attempt["attempt_id"] == state.get("active_attempt"):
                 attempt.update({"status": state["status"], "finished_at": state["finished_at"], "exit_code": code})
+        capture_memory_end(state)
         write_state(run_id, state)
 
 
@@ -924,7 +982,7 @@ def capture_attempt_provenance(attempt_dir: Path, command: list[str], config_pat
     return path
 
 
-def launch_attempt(run_id: str, resume: bool = False) -> dict:
+def launch_attempt(run_id: str, resume: bool = False, serial: bool = False) -> dict:
     """Launch one browser-owned attempt, preserving existing configuration and logs."""
     with LOCK:
         state = read_state(run_id)
@@ -937,6 +995,8 @@ def launch_attempt(run_id: str, resume: bool = False) -> dict:
             raise ValueError(f"Run cannot start from status {state.get('status')}")
         if resume and state.get("status") not in {"failed", "stopped", "interrupted"}:
             raise ValueError("Resume requires a failed or stopped run")
+        if serial and state.get("status") not in {"failed", "stopped", "interrupted"}:
+            raise ValueError("Resume with one task requires an inactive, previously launched run")
         resume = resume or state.get("status") in {"failed", "stopped", "interrupted"}
         executable = runtime_preflight()
         directory = run_dir(run_id)
@@ -955,6 +1015,11 @@ def launch_attempt(run_id: str, resume: bool = False) -> dict:
             context_setup.validate_config(saved_config, directory / "inputs" / "metadata.tsv")
         require_briefing_model(saved_config)
         require_docker(saved_config)
+        memory_before = wings_memory.snapshot()
+        memory_plan = wings_memory.plan(saved_config, memory_before, reserved_memory_mb(run_id))
+        state["memory_plan"] = memory_plan
+        if serial:
+            state["max_parallel_jobs"] = 1
         attempts = list(state.get("attempts") or [])
         if resume and not attempts:
             attempts.append({
@@ -972,10 +1037,14 @@ def launch_attempt(run_id: str, resume: bool = False) -> dict:
         attempt_provenance = capture_attempt_provenance(
             attempt_dir, command, config_path, started, resume
         )
+        atomic_json(attempt_dir / "memory-plan.json", {"plan": memory_plan, "observed": memory_before,
+                    "cores": execution_limits(state)[0], "max_parallel_jobs": execution_limits(state)[1]})
         environment = wings_ollama.runtime_environment(runtime_environment())
         apply_run_conda_cache(environment, state)
         environment["WINGS_ATTEMPT_PROVENANCE"] = str(attempt_provenance)
         log_handle = log_path.open("x", encoding="utf-8")
+        log_handle.write(f"WINGS memory budget: {memory_plan['budget_mb']} MB; Porechop runs alone within this analysis.\n")
+        log_handle.flush()
         try:
             process = subprocess.Popen(command, cwd=REPO_ROOT, stdout=log_handle,
                                        stderr=subprocess.STDOUT, text=True, start_new_session=True,
@@ -987,7 +1056,9 @@ def launch_attempt(run_id: str, resume: bool = False) -> dict:
         relative_provenance = attempt_provenance.relative_to(directory).as_posix()
         attempts.append({"attempt_id": attempt_id, "status": "running", "started_at": started,
                          "finished_at": None, "exit_code": None, "log_path": relative_log,
-                         "provenance_path": relative_provenance, "resumed": resume})
+                         "provenance_path": relative_provenance, "resumed": resume,
+                         "memory_before": memory_before, "memory_plan": memory_plan,
+                         "serial_retry": serial, "max_parallel_jobs": execution_limits(state)[1]})
         state.update({"status": "running", "started_at": started, "finished_at": None,
                       "exit_code": None, "pid": process.pid, "sample_count": sample_count,
                       "command": command, "execution_config": str(config_path),
@@ -1275,7 +1346,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.json_response({"run_id": run_id}, HTTPStatus.CREATED)
                 return
 
-            match = re.fullmatch(r"/api/runs/([^/]+)/(start|stop|resume)", parsed.path)
+            match = re.fullmatch(r"/api/runs/([^/]+)/(start|stop|resume|resume-serial)", parsed.path)
             if match:
                 run_id, action = unquote(match.group(1)), match.group(2)
                 state = read_state(run_id)
@@ -1289,7 +1360,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.json_response({"status": "stopping"})
                     return
 
-                self.json_response(launch_attempt(run_id, resume=action == "resume"))
+                self.json_response(launch_attempt(run_id, resume=action in {"resume", "resume-serial"}, serial=action == "resume-serial"))
                 return
         except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as error:
             self.error_response(str(error), 400)

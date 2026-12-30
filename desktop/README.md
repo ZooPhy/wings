@@ -514,6 +514,44 @@ Manual acceptance on a clean Intel and Apple Silicon Mac:
 6. Check Mac resource limits, network-restricted environments, native script
    progress/cancellation, Gatekeeper, and signed/notarized distribution.
 
+## Memory-aware launches and retries
+
+The desktop/local browser runner checks available RAM at every launch and resume.
+Inside Docker this uses the Linux VM's available memory, constrained by the
+container's visible cgroup limits and current usage. Native runners use host RAM.
+The scheduler budget is capped at 80% of capacity and leaves at least 10% of
+capacity (or 2 GiB, whichever is larger) outside the available-memory budget.
+Reservations for other active runs registered with this service are deducted
+conservatively, including surviving launchers after a service restart.
+
+Porechop reserves the entire run budget and has a single scheduling slot, so its
+samples run one at a time without overlapping other positive-memory jobs in that
+analysis. Other jobs retain their declared memory resources, with a 1,000 MB
+default for undeclared jobs. CPU cores and Porechop threads are unchanged.
+Launch is blocked if the resulting budget is below the configured
+`porechop_mem_mb` minimum (64,000 MB when absent; the example config uses 12,000).
+The minimum is a scheduling estimate, not a prediction of a sample's peak memory.
+
+These are Snakemake reservations, **not hard process limits or continuous memory
+monitoring**. Large individual samples or unrelated workloads that grow after
+launch can still exhaust memory. Separate R, CLI, Docker and HPC analyses are not
+stopped or reconfigured. Avoid running another memory-intensive analysis at the
+same time when recovering from an OOM failure.
+
+Failed attempts with exit 137 or newly observed container OOM kills offer
+**Resume with one task**. This keeps the saved execution config, CPU/thread
+settings, completed outputs and earlier attempt logs; it changes only task
+concurrency to one and rechecks available memory. Snakemake reruns incomplete
+work. Exit 137 is described as possible OOM unless a before/after counter change
+is available. Container counters do not identify the affected sample, and a
+counter collected during recovery can include events after the launcher exited.
+
+Each new attempt saves `attempts/<attempt-id>/memory-plan.json`, along with the
+command and config provenance. State records include before/after memory and OOM
+evidence when available. Existing attempts without snapshots are not assigned
+historical OOM events. The real scheduler smoke test runs in both native ARM64
+and AMD64 desktop CI runtimes before release.
+
 ## Troubleshooting
 
 **Docker unavailable:** start Docker Desktop; use its local Linux engine. Remote

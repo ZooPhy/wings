@@ -12,7 +12,13 @@ function element() {
     addEventListener(name, fn) { this.handlers[name] = fn; },
     append(...items) { this.children.push(...items); },
     replaceChildren(...items) { this.children = items; },
-    setAttribute() {}, removeAttribute() {}, before() {}};
+    setAttribute() {}, removeAttribute() {}, before() {},
+    after(...items) {
+      // Inserted elements must become discoverable by getElementById, as in a browser.
+      for (const item of items) {
+        if (item.id) nodes.set(item.id, item);
+      }
+    }};
 }
 for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
   const node = element();
@@ -53,6 +59,11 @@ vm.runInContext(source, context);
 const t = context.fixture;
 const $ = id => nodes.get(id);
 (async () => {
+  // The production script creates and wires the memory-recovery button at startup.
+  assert.ok($('resumeSerialRun'), 'Dynamically inserted retry button is registered');
+  assert.equal($('resumeSerialRun').textContent, 'Resume with one task');
+  assert.equal($('resumeSerialRun').hidden, true);
+  assert.equal(typeof $('resumeSerialRun').handlers.click, 'function');
   assert.equal(t.briefingOptions().briefing, false);
   t.applyOllamaDefaults({model:'saved:7b',url:'http://host.docker.internal:12345/api/chat',display_url:'http://localhost:12345'});
   assert.equal($('briefingModel').value,'saved:7b');

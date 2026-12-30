@@ -21,6 +21,9 @@ class RunnerContextTests(unittest.TestCase):
         self.runner=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.runner)
         self.runner.RUNS_ROOT=self.root/'runs';self.runner.RUNS_ROOT.mkdir()
         docker=patch.object(self.runner,'require_docker');docker.start();self.addCleanup(docker.stop)
+        memory=patch.object(self.runner.wings_memory,'snapshot',return_value={
+            'total_bytes':100*1024**3,'available_bytes':90*1024**3,'oom':None})
+        memory.start();self.addCleanup(memory.stop)
         self.env=patch.dict(os.environ,{'WINGS_CONTEXT_CACHE':str(self.root/'cache')});self.env.start();self.addCleanup(self.env.stop)
         routes.JOBS.clear();routes.UPLOADS.clear()
         self.addCleanup(routes.JOBS.clear);self.addCleanup(routes.UPLOADS.clear)
